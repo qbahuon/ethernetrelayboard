@@ -15,12 +15,26 @@ typedef struct {
     char     names[16][16];
 } Config_t;
 
+_Static_assert(sizeof(Config_t) <= FMC_FLASH_PAGE_SIZE, "Configuration trop grande");
+_Static_assert(CONFIG_FLASH_ADDR % FMC_FLASH_PAGE_SIZE == 0, "Page non alignee");
+_Static_assert(sizeof(Config_t) % 4 == 0, "Alignement FMC");
 static Config_t cfg;
 static uint16_t relay_state = 0x0000;
 
 /* ================= BROCHAGE MATERIEL ================= */
-#define ENC_CS_LOW()   do { P14 = 0; P10 = 0; P46 = 0; } while(0)
-#define ENC_CS_HIGH()  do { P14 = 1; P10 = 1; P46 = 1; } while(0)
+#ifndef ENC_CS
+#define ENC_CS 14
+#endif
+#if ENC_CS != 14 && ENC_CS != 10 && ENC_CS != 46 && ENC_CS != 0
+#error "ENC_CS: 14, 10, 46 ou 0 (les trois)"
+#endif
+static inline void enc_select_level(uint32_t level) {
+    if (ENC_CS == 14 || ENC_CS == 0) P14 = level;
+    if (ENC_CS == 10 || ENC_CS == 0) P10 = level;
+    if (ENC_CS == 46 || ENC_CS == 0) P46 = level;
+}
+#define ENC_CS_LOW()  enc_select_level(0)
+#define ENC_CS_HIGH() enc_select_level(1)
 
 /* ================= REGISTRES ENC28J60 ================= */
 #define ADDR_MASK        0x1F
@@ -67,14 +81,14 @@ static uint16_t relay_state = 0x0000;
 #define ENC28J60_SOFT_RESET      0xFF
 
 #define RXSTART_INIT     0x0000
-#define RXSTOP_INIT      (0x1FFF - 0x0600 - 1)
-#define TXSTART_INIT     (0x1FFF - 0x0600)
+#define RXSTOP_INIT      0x19FF
+#define TXSTART_INIT     0x1A00
 #define TXSTOP_INIT      0x1FFF
 
 static uint8_t Enc28j60Bank;
 static uint16_t NextPacketPtr;
-static uint8_t rx_buf[450];
-static uint8_t tx_buf[950];
+static uint8_t rx_buf[768];
+static uint8_t tx_buf[1100];
 
 /* ================= GESTION FLASH INTERNE (FMC) ================= */
 void Config_LoadDefault(void) {
@@ -93,11 +107,14 @@ void Config_Save(void) {
     SYS_UnlockReg();
     FMC_Open();
     FMC_ENABLE_AP_UPDATE();
-    FMC_Erase(CONFIG_FLASH_ADDR);
-    uint32_t *p = (uint32_t *)&cfg;
-    uint32_t words = (sizeof(Config_t) + 3) / 4;
-    for (uint32_t i = 0; i < words; i++) {
-        FMC_Write(CONFIG_FLASH_ADDR + (i * 4), p[i]);
+    // Ecrire la signature en dernier pour ignorer une sauvegarde interrompue.
+    if (FMC_Erase(CONFIG_FLASH_ADDR) == 0) {
+        for (size_t end = sizeof(cfg); end; end -= 4) {
+            uint32_t word;
+            memcpy(&word, (uint8_t *)&cfg + end - 4, 4);
+            uint32_t addr = CONFIG_FLASH_ADDR + end - 4;
+            if (FMC_Write(addr, word) || FMC_Read(addr) != word) break;
+        }
     }
     FMC_DISABLE_AP_UPDATE();
     FMC_Close();
@@ -109,18 +126,18 @@ void Config_Init(void) {
     FMC_Open();
     uint32_t magic = FMC_Read(CONFIG_FLASH_ADDR);
     if (magic == CONFIG_MAGIC) {
-        uint32_t *p = (uint32_t *)&cfg;
-        uint32_t words = (sizeof(Config_t) + 3) / 4;
-        for (uint32_t i = 0; i < words; i++) {
-            p[i] = FMC_Read(CONFIG_FLASH_ADDR + (i * 4));
+        for (size_t off = 0; off < sizeof(cfg); off += 4) {
+            uint32_t word = FMC_Read(CONFIG_FLASH_ADDR + off);
+            memcpy((uint8_t *)&cfg + off, &word, 4);
         }
+        cfg.title[23] = 0;
+        for (int i = 0; i < 16; ++i) cfg.names[i][15] = 0;
         FMC_Close();
         SYS_LockReg();
     } else {
         FMC_Close();
         SYS_LockReg();
         Config_LoadDefault();
-        Config_Save();
     }
 }
 
@@ -129,7 +146,7 @@ void SYS_Init(void) {
     SYS_UnlockReg();
     CLK_EnableXtalRC(CLK_PWRCON_OSC22M_EN_Msk);
     CLK_WaitClockReady(CLK_CLKSTATUS_OSC22M_STB_Msk);
-    CLK_SetCoreClock(50000000);
+    CLK_SetHCLK(CLK_CLKSEL0_HCLK_S_HIRC, CLK_CLKDIV_HCLK(1));
 
     CLK_EnableModuleClock(SPI0_MODULE);
     CLK_SetModuleClock(
@@ -137,10 +154,12 @@ void SYS_Init(void) {
     );
 
     SYS->P1_MFP &= ~(
-        SYS_MFP_P10_Msk | SYS_MFP_P14_Msk |
+        ((ENC_CS == 10 || ENC_CS == 0) ? SYS_MFP_P10_Msk : 0) |
+        ((ENC_CS == 14 || ENC_CS == 0) ? SYS_MFP_P14_Msk : 0) |
         SYS_MFP_P15_Msk | SYS_MFP_P16_Msk | SYS_MFP_P17_Msk
     );
-    SYS->P4_MFP &= ~SYS_MFP_P46_Msk;
+    // P4.6 partage ICE_CLK avec la sonde SWD.
+    if (ENC_CS == 46 || ENC_CS == 0) SYS->P4_MFP &= ~SYS_MFP_P46_Msk;
     SYS->P1_MFP |= (
         SYS_MFP_P15_MOSI_0 | SYS_MFP_P16_MISO_0 |
         SYS_MFP_P17_SPICLK0
@@ -149,13 +168,14 @@ void SYS_Init(void) {
 }
 
 void GPIO_Relay_Init(void) {
-    GPIO_SetMode(P1, BIT0 | BIT4, GPIO_PMD_OUTPUT);
-    GPIO_SetMode(P4, BIT6, GPIO_PMD_OUTPUT);
     ENC_CS_HIGH();
+    if (ENC_CS == 10 || ENC_CS == 0) GPIO_SetMode(P1, BIT0, GPIO_PMD_OUTPUT);
+    if (ENC_CS == 14 || ENC_CS == 0) GPIO_SetMode(P1, BIT4, GPIO_PMD_OUTPUT);
+    if (ENC_CS == 46 || ENC_CS == 0) GPIO_SetMode(P4, BIT6, GPIO_PMD_OUTPUT);
+    P2->DOUT = 0;
+    P0->DOUT = 0;
     GPIO_SetMode(P2, 0xFF, GPIO_PMD_OUTPUT);
     GPIO_SetMode(P0, 0xFF, GPIO_PMD_OUTPUT);
-    P2->DOUT = 0x00;
-    P0->DOUT = 0x00;
 }
 
 void SPI0_Init(void) {
@@ -228,16 +248,39 @@ void enc_writeBuffer(uint16_t len, uint8_t* data) {
     ENC_CS_HIGH();
 }
 
+// Consultables via SWD pour distinguer une erreur SPI d'un probleme IP.
+volatile uint8_t enc_revision;
+volatile uint8_t enc_ready;
+
+static int phy_write(uint8_t reg, uint16_t value) {
+    enc_write(0x54, reg);          // MIREGADR
+    enc_write(0x56, value);        // MIWRL
+    enc_write(0x57, value >> 8);   // MIWRH
+    CLK_SysTickDelay(15);
+    for (unsigned i = 0; i < 100; ++i)
+        if (!(enc_read(0xEA) & 1)) return 1; // MISTAT.BUSY
+    return 0;
+}
+
 void enc_init(void) {
+    enc_ready = 0;
     ENC_CS_HIGH();
-    enc_writeOp(ENC28J60_SOFT_RESET, 0, ENC28J60_SOFT_RESET);
+    CLK_SysTickDelay(2000);
+    ENC_CS_LOW();
+    SPI_Xfer(ENC28J60_SOFT_RESET);
+    ENC_CS_HIGH();
+    Enc28j60Bank = 0;
     CLK_SysTickDelay(50000);
 
+    enc_revision = enc_read(0x72); // EREVID
+    if (!enc_revision || enc_revision == 0xFF) return;
+    if (!phy_write(0x14, 0x0472)) return; // PHLCON: lien et activite
+    if (!phy_write(0x10, 0x0100)) return; // PHCON2.HDLDIS
     NextPacketPtr = RXSTART_INIT;
     enc_write(ERXSTL, RXSTART_INIT & 0xFF);
     enc_write(ERXSTH, RXSTART_INIT >> 8);
-    enc_write(ERXRDPTL, RXSTART_INIT & 0xFF);
-    enc_write(ERXRDPTH, RXSTART_INIT >> 8);
+    enc_write(ERXRDPTL, RXSTOP_INIT & 0xFF);
+    enc_write(ERXRDPTH, RXSTOP_INIT >> 8);
     enc_write(ERXNDL, RXSTOP_INIT & 0xFF);
     enc_write(ERXNDH, RXSTOP_INIT >> 8);
     enc_write(ETXSTL, TXSTART_INIT & 0xFF);
@@ -247,12 +290,12 @@ void enc_init(void) {
 
     enc_write(ERXFCON, 0xA1);
     enc_write(MACON1, 0x0D);
-    enc_writeOp(ENC28J60_BIT_FIELD_SET, MACON3, 0x32);
+    enc_write(MACON3, 0x32); // BFS/BFC interdits sur les registres MAC
     enc_write(MAIPGL, 0x12);
     enc_write(MAIPGH, 0x0C);
     enc_write(MABBIPG, 0x12);
-    enc_write(MAMXFLL, 1500 & 0xFF);
-    enc_write(MAMXFLH, 1500 >> 8);
+    enc_write(MAMXFLL, 1518 & 0xFF);
+    enc_write(MAMXFLH, 1518 >> 8);
 
     enc_write(MAADR5, cfg.mac[0]);
     enc_write(MAADR6, cfg.mac[1]);
@@ -261,13 +304,20 @@ void enc_init(void) {
     enc_write(MAADR1, cfg.mac[4]);
     enc_write(MAADR2, cfg.mac[5]);
 
-    enc_setBank(ECON1);
-    enc_writeOp(ENC28J60_BIT_FIELD_SET, EIE, 0xC0);
+    if (enc_read(MACON3) != 0x32 || enc_read(ERXFCON) != 0xA1) return;
     enc_writeOp(ENC28J60_BIT_FIELD_SET, ECON1, 0x04);
+    enc_ready = !!(enc_read(ECON1) & 0x04);
 }
 
 void enc_packetSend(uint16_t len, uint8_t* packet) {
-    while (enc_readOp(ENC28J60_READ_CTRL_REG, ECON1) & 0x08);
+    for (unsigned i = 0; enc_read(ECON1) & 0x08; ++i) {
+        if (i >= 256 || (enc_read(0x1C) & 0x02)) {
+            enc_writeOp(ENC28J60_BIT_FIELD_SET, ECON1, 0x80);
+            enc_writeOp(ENC28J60_BIT_FIELD_CLR, ECON1, 0x80);
+            enc_writeOp(ENC28J60_BIT_FIELD_CLR, 0x1C, 0x0A);
+            break;
+        }
+    }
     enc_write(EWRPTL, TXSTART_INIT & 0xFF);
     enc_write(EWRPTH, TXSTART_INIT >> 8);
     enc_write(ETXNDL, (TXSTART_INIT + len) & 0xFF);
@@ -287,15 +337,17 @@ uint16_t enc_packetReceive(uint16_t maxlen, uint8_t* packet) {
     NextPacketPtr |= enc_readOp(ENC28J60_READ_BUF_MEM, 0) << 8;
     len  = enc_readOp(ENC28J60_READ_BUF_MEM, 0);
     len |= enc_readOp(ENC28J60_READ_BUF_MEM, 0) << 8;
-    len -= 4;
+    len = len >= 4 ? len - 4 : 0;
     rxstat  = enc_readOp(ENC28J60_READ_BUF_MEM, 0);
     rxstat |= enc_readOp(ENC28J60_READ_BUF_MEM, 0) << 8;
     if (len > maxlen - 1) len = maxlen - 1;
     if ((rxstat & 0x80) == 0) len = 0;
     else enc_readBuffer(len, packet);
 
-    enc_write(ERXRDPTL, NextPacketPtr & 0xFF);
-    enc_write(ERXRDPTH, NextPacketPtr >> 8);
+    // Errata ENC28J60: ERXRDPT doit rester impair.
+    uint16_t last = NextPacketPtr ? NextPacketPtr - 1 : RXSTOP_INIT;
+    enc_write(ERXRDPTL, last & 0xFF);
+    enc_write(ERXRDPTH, last >> 8);
     enc_writeOp(ENC28J60_BIT_FIELD_SET, ECON2, 0x40);
     return len;
 }
@@ -341,11 +393,12 @@ void build_tcp_packet(
     tx_buf[42] = ack >> 24; tx_buf[43] = ack >> 16;
     tx_buf[44] = ack >> 8;  tx_buf[45] = ack;
     tx_buf[46] = 0x50; tx_buf[47] = flags;
-    tx_buf[48] = 0x04; tx_buf[49] = 0x00;
+    uint16_t window = sizeof(rx_buf) - 14 - 20 - 60 - 1;
+    tx_buf[48] = window >> 8; tx_buf[49] = window;
     tx_buf[50] = 0;    tx_buf[51] = 0;
     tx_buf[52] = 0;    tx_buf[53] = 0;
 
-    if (dlen > 0 && payload != NULL) {
+    if (dlen > 0 && payload != NULL && payload != (char *)tx_buf + 54) {
         memcpy(tx_buf + 54, payload, dlen);
     }
     uint16_t tcp_ck = checksum(tx_buf + 26, 8 + 20 + dlen, 2);
@@ -368,7 +421,7 @@ void url_decode(char *dst, const char *src, int maxlen) {
             dst[i++] = *src++;
         }
     }
-    dst[i] = ' ';
+    dst[i] = '\0';
 }
 
 void parse_config_form(char *query) {
@@ -380,7 +433,10 @@ void parse_config_form(char *query) {
     if ((p = strstr(query, "ip=")) != NULL) {
         url_decode(tmp, p + 3, sizeof(tmp));
         int a, b, c, d;
-        if (sscanf(tmp, "%d.%d.%d.%d", &a, &b, &c, &d) == 4) {
+        char tail;
+        if (sscanf(tmp, "%3d.%3d.%3d.%3d%c", &a, &b, &c, &d, &tail) == 4 &&
+            (unsigned)a <= 255 && (unsigned)b <= 255 &&
+            (unsigned)c <= 255 && (unsigned)d <= 255) {
             cfg.ip[0] = a; cfg.ip[1] = b;
             cfg.ip[2] = c; cfg.ip[3] = d;
         }
@@ -402,7 +458,7 @@ void parse_config_form(char *query) {
 void send_http_response(
     uint8_t *rx, uint32_t seq, uint32_t ack, int page_type
 ) {
-    char chunk[850];
+    char *chunk = (char *)tx_buf + 54;
     int len = 0;
 
     len = sprintf(chunk,
@@ -508,16 +564,18 @@ void send_http_response(
 /* ================= BOUCLE PRINCIPALE ================= */
 int main(void) {
     SYS_Init();
-    Config_Init();
     GPIO_Relay_Init();
+    Config_Init();
     SPI0_Init();
     enc_init();
 
     while (1) {
+        if (!enc_ready) { enc_init(); continue; }
         uint16_t plen = enc_packetReceive(sizeof(rx_buf), rx_buf);
-        if (plen == 0) continue;
+        if (plen < 42) continue;
 
-        if (rx_buf[12] == 0x08 && rx_buf[13] == 0x06 &&
+        if (rx_buf[20] == 0 && rx_buf[21] == 1 &&
+            rx_buf[12] == 0x08 && rx_buf[13] == 0x06 &&
             memcmp(&rx_buf[38], cfg.ip, 4) == 0) {
             memcpy(tx_buf, rx_buf + 6, 6);
             memcpy(tx_buf + 6, cfg.mac, 6);
@@ -537,7 +595,11 @@ int main(void) {
         if (rx_buf[12] != 0x08 || rx_buf[13] != 0x00 ||
             memcmp(&rx_buf[30], cfg.ip, 4) != 0) continue;
 
-        if (rx_buf[23] == 1 && rx_buf[34] == 8) {
+        uint16_t ip_tot = (rx_buf[16] << 8) | rx_buf[17];
+        if (rx_buf[14] != 0x45 || (rx_buf[20] & 0x3F) || rx_buf[21] ||
+            ip_tot < 28 || ip_tot > plen - 14 || checksum(rx_buf + 14, 20, 0)) continue;
+        if (rx_buf[23] == 1 && rx_buf[34] == 8 && !rx_buf[35]) {
+            if (checksum(rx_buf + 34, ip_tot - 20, 0)) continue;
             memcpy(tx_buf, rx_buf, plen);
             memcpy(tx_buf, rx_buf + 6, 6);
             memcpy(tx_buf + 6, cfg.mac, 6);
@@ -547,13 +609,15 @@ int main(void) {
             uint16_t ck = checksum(tx_buf + 14, 20, 0);
             tx_buf[24] = ck >> 8; tx_buf[25] = ck & 0xFF;
             tx_buf[34] = 0;
-            if (tx_buf[36] > 0xF7) tx_buf[37]++;
-            tx_buf[36] += 8;
+            tx_buf[36] = tx_buf[37] = 0;
+            ck = checksum(tx_buf + 34, ip_tot - 20, 0);
+            tx_buf[36] = ck >> 8;
+            tx_buf[37] = ck;
             enc_packetSend(plen, tx_buf);
             continue;
         }
 
-        if (rx_buf[23] == 6 &&
+        if (ip_tot >= 40 && rx_buf[23] == 6 && !checksum(rx_buf + 26, ip_tot - 12, 2) &&
             rx_buf[36] == 0 && rx_buf[37] == 80) {
             uint8_t flags = rx_buf[47];
             uint32_t r_seq =
@@ -570,9 +634,8 @@ int main(void) {
                     rx_buf, 0x1000, r_seq + 1, 0x12, NULL, 0
                 );
             } else if (flags & 0x10) {
-                uint16_t ip_tot = (rx_buf[16] << 8) | rx_buf[17];
                 uint16_t hdr_len = ((rx_buf[46] >> 4) * 4) + 20;
-                if (ip_tot > hdr_len) {
+                if (hdr_len >= 40 && ip_tot > hdr_len) {
                     uint16_t dlen = ip_tot - hdr_len;
                     char *req = (char *)&rx_buf[14 + hdr_len];
                     req[dlen] = 0;
