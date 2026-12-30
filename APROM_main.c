@@ -29,7 +29,12 @@ static volatile uint16_t relay_state = 0x0000;
 // Brochage confirmé par lecture EREVID et changement de banque. P1.4 et P1.0 commandent les relais 2 et 6.
 #define ENC_CS_LOW()  (P04 = 0)
 #define ENC_CS_HIGH() (P04 = 1)
+#ifdef NC_FULL
+#define RELAY_MASK 0xFFFFu
+static volatile uint8_t polling;
+#else
 #define RELAY_MASK 0xFF3Fu
+#endif
 
 /* ================= REGISTRES ENC28J60 ================= */
 #define ADDR_MASK        0x1F
@@ -170,7 +175,10 @@ uint8_t SPI_Xfer(uint8_t data) {
 
 void Update_Relays(void) {
     // Écritures individuelles actives à zéro, mode quasi-bidirectionnel.
-    // Ne jamais piloter P0.0 et P0.1 (voies 7 et 8 couplées).
+#ifdef NC_FULL
+    P00 = !(relay_state & BIT6);
+    P01 = !(relay_state & BIT7);
+#endif
     P42 = !(relay_state & BIT0);
     P14 = !(relay_state & BIT1);
     P13 = !(relay_state & BIT2);
@@ -305,6 +313,9 @@ void enc_init(void) {
 }
 
 void enc_packetSend(uint16_t len, uint8_t* packet) {
+#ifdef NC_FULL
+    polling = 0;
+#endif
     for (unsigned i = 0; enc_read(ECON1) & 0x08; ++i) {
         if (i >= 256 || (enc_read(0x1C) & 0x02)) {
             enc_writeOp(ENC28J60_BIT_FIELD_SET, ECON1, 0x80);
@@ -339,6 +350,9 @@ void enc_packetSend(uint16_t len, uint8_t* packet) {
 uint16_t enc_packetReceive(uint16_t maxlen, uint8_t* packet) {
     uint16_t rxstat, len;
     if (enc_read(EPKTCNT) == 0) return 0;
+#ifdef NC_FULL
+    polling = 0;
+#endif
 
     enc_write(ERDPTL, NextPacketPtr & 0xFF);
     enc_write(ERDPTH, NextPacketPtr >> 8);

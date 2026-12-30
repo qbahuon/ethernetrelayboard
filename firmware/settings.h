@@ -83,7 +83,7 @@ static __attribute__((noinline)) bool settings(char *s) {
         c->stop = val(1440);
         c->on = val(7);
         c->off = val(7);
-        if (!c->name[0] || c->pulse < 10 || ((n == 7 || n == 8) && c->type))
+        if (!c->name[0] || c->pulse < 10)
             valid = false;
     } else if (EQ(section, "net")) {
         address(cfg.ip, 4);

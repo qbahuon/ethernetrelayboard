@@ -206,7 +206,17 @@ if __name__ == "__main__":
     for i in range(10):
         call("TMR0_IRQHandler")
     assert not get("relay_state", 2)
-    assert b"400" in request("/api/config", "relay|7|X|1|0|0|1|500|1440|1440|1|0")[0]
+    for n in (7,8):
+        for enabled in (1,0):
+            assert b"200" in request("/api/config", f"relay|{n}|X|{enabled}|0|0|1|500|1440|1440|1|0")[0]
+            call("load")
+            if enabled:
+                request(f"/api/relay/{n}/on","")
+            assert get("relay_state",2)==(enabled<<(n-1))
+            assert u.mem_read(0x50004200+4*(n-7),1)[0]==1-enabled
+    st=json.loads(request("/api/status")[1])
+    print(st)
+    assert 0<st["stack_peak"]<=1024 and st["ram_static"]<3072
     assert b"200" in request("/api/config", "ui|Atelier|password")[0]
     assert b"401" in request("/api/status")[0]
     import base64

@@ -3,14 +3,14 @@
 M0517LBN marqué sur la carte, identifié M0516LBN par OpenOCD. Limites retenues
 64 Kio APROM et 4 Kio SRAM. Sorties actives à zéro, mode quasi-bidirectionnel.
 Les relais 1 à 6 utilisent P4.2 puis P1.4 à P1.0 en ordre décroissant.
-Les voies 7 et 8 sont bloquées car P0.0 et P0.1 déclenchent chacune les deux.
+Les voies 7 et 8 sont désactivées par défaut car P0.0 et P0.1 déclenchent chacune les deux.
 Les relais 9 à 16 utilisent P0.2, P0.3, P2.1 à P2.4, P4.0 et P4.1.
 Ne plus utiliser les anciennes images cs14 ou cs10.
 
-## Firmware 1.0 RC1
+## Firmware 1.0 RC2
 
-Voir le [guide Windows, API et MQTT](NC1601-RC1/GUIDE.md).
-Utiliser NC1601-RC1/flash.cmd sur la carte testée. Les dossiers WebNC,
+Voir le [guide Windows, API et MQTT](NC1601-RC2/GUIDE.md).
+Utiliser NC1601-RC2/flash.cmd sur la carte testée. Les dossiers WebNC,
 PingV2 et SPI1 concernent les essais précédents. Ne pas utiliser PingNC,
 qui a un ordre de registres MAC incorrect.
 
@@ -53,5 +53,5 @@ relaie les données MQTT par socket locale. Le test UI fournit les réponses
 le routage réel et Home Assistant ne sont validés par ces tests.
 
 Pour assembler le kit Windows incluant le retour à WebNC, lancer
-`python3 NC1601-RC1/package.py ../NC1601-RC1.zip` depuis la racine du dépôt.
+`python3 NC1601-RC2/package.py ../NC1601-RC2.zip` depuis la racine du dépôt.
 Le script utilise les binaires versionnés.

@@ -136,9 +136,11 @@ static void route(void) {
         }
         states[31] = 0;
         reply("200 OK",
-              "{\"device\":\"NC1601\",\"version\":\"1.0-rc1\",\"uptime\":%lu,\"relays\":[%s],"
-              "\"enabled\":%u,\"mqtt\":%u,\"ntp\":%u,\"dhcp\":%u,\"ip\":\"" DOT "\"}",
-              (unsigned long)seconds, states, bits(), online, clockOK, leased, IP(ip));
+              "{\"device\":\"NC1601\",\"version\":\"1.0-rc2\",\"uptime\":%lu,\"relays\":[%s],"
+              "\"enabled\":%u,\"mqtt\":%u,\"ntp\":%u,\"dhcp\":%u,\"ip\":\"" DOT "\","
+              "\"active_pct\":%u,\"ram_static\":%u,\"stack_peak\":%u}",
+              (unsigned long)seconds, states, bits(), online, clockOK, leased, IP(ip),
+              activity, (unsigned)((uintptr_t)__HeapLimit - (uintptr_t)__data_start__), stack_peak());
         return;
     }
     if (EQ(s, "config")) {

@@ -112,7 +112,7 @@ static __attribute__((noinline)) void discovery(unsigned k) {
     int n = snprintf((char *)p, 512 - (p - BODY),
                      "{\"~\":\"%s\",\"name\":\"%s\",\"uniq_id\":\"nc%08lx_%u\",\"avty_t\":\"~/"
                      "available\",%s,\"dev\":{\"ids\":[\"nc%08lx\"],\"name\":\"%s\",\"mdl\":"
-                     "\"NC1601\",\"sw\":\"1.0-rc1\"}}",
+                     "\"NC1601\",\"sw\":\"1.0-rc2\"}}",
                      cfg.prefix, name, (unsigned long)uid, k, attr, (unsigned long)uid, cfg.title);
     if (n < 0 || n >= 512 - (p - BODY)) {
         offline();
@@ -271,7 +271,7 @@ static __attribute__((noinline)) void mqtt_poll(void) {
     char t[22];
     if (!tele) {
         tele = 1;
-        publish("version", "1.0-rc1");
+        publish("version", "1.0-rc2");
         return;
     }
     EACH if (dirty & (1u << i)) {

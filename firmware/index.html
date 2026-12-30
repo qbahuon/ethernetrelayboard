@@ -153,6 +153,7 @@
     <nav id="tabs"></nav>
     <div id="note"></div>
     <div id="view"></div>
+    <p id="monitor"></p>
     <footer id="info"></footer>
   </main>
   <script>
@@ -233,6 +234,9 @@
         (s.ntp ? "synchronisé" : "inactif") +
         "   /   " +
         (s.dhcp ? "DHCP" : "IP fixe");
+      $("monitor").textContent = "CPU hors scrutation ≈ " + s.active_pct +
+        " % · RAM statique " + s.ram_static + " / 4096 o · Pic de pile estimé " +
+        s.stack_peak + " / 1024 o";
       if (tab === 0 && $("grid")) tiles();
     }
     function tiles() {
@@ -257,7 +261,7 @@
                 : type === 3
                   ? "IMPULSION"
                   : "OFF"
-              : "BLOQUÉ") +
+              : "DÉSACTIVÉ") +
             "</b></span>" +
             esc(name) +
             "</button>"
@@ -359,7 +363,7 @@
             .slice(0, 8)
             .map((n) => '<option value="' + n + '">Groupe ' + n + "</option>")
             .join("") +
-          "</select><button onclick=\"group('on')\">ON</button><button onclick=\"group('off')\">OFF</button></section><p>États commandés. Les voies 7 et 8 sont bloquées.</p>";
+          "</select><button onclick=\"group('on')\">ON</button><button onclick=\"group('off')\">OFF</button></section><p>États commandés. Sur cette carte, R7 et R8 peuvent s’actionner ensemble.</p>";
         tiles();
       }
       if (t === 1) {
@@ -383,9 +387,8 @@
             )
             .join("") +
           "</select><p>Nom limité à 15 octets. Horaires quotidiens avec NTP, laisser vide pour désactiver. Le mode impulsion démarre toujours au repos.</p>" +
-          ([7, 8].includes(selected)
-            ? "Voie bloquée"
-            : form(
+          ([7, 8].includes(selected) ? "<p>Attention, R7 et R8 ont déclenché ensemble pendant les essais.</p>" : "") +
+            form(
                 [
                   ["Nom"],
                   ["Type", types],
@@ -400,7 +403,7 @@
                 ],
                 a,
                 "relay",
-              ));
+              );
       }
       if (t === 2)
         V.innerHTML =
@@ -458,6 +461,8 @@
       try {
         let a = Array.from({ length: n }, (_, i) => $("f" + i).value);
         if (k === "relay") {
+          if ([7,8].includes(selected) && +a[1] && !+r[selected-1][1] &&
+              !confirm("R7 et R8 peuvent déclencher ensemble. Activer cette voie ?")) return;
           a[6] = minute(a[6]);
           a[7] = minute(a[7]);
           a.unshift(selected);

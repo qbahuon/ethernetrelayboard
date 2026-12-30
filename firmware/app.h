@@ -36,12 +36,30 @@ static void allOff(void) {
     Update_Relays();
     __enable_irq();
 }
+// Échantillonnage du temps hors scrutation, sur le tick existant.
+static volatile u8 activity;
+extern u8 __StackLimit[], __StackTop[], __HeapLimit[], __data_start__[];
+static void mark_stack(void) {
+    uintptr_t stop = __get_MSP() - 32u;
+    for (volatile u32 *p = (volatile u32 *)__StackLimit; (uintptr_t)p < stop; ++p)
+        *p = 0xa5a5a5a5;
+}
+static unsigned stack_peak(void) {
+    uintptr_t p = (uintptr_t)__StackLimit;
+    while (p < (uintptr_t)__StackTop && *(volatile u32 *)p == 0xa5a5a5a5)
+        p += 4;
+    return (uintptr_t)__StackTop - p;
+}
 void TMR0_IRQHandler(void) {
+    static u16 work;
+    if (!polling) ++work;
     static unsigned ticks;
     TIMER_ClearIntFlag(TIMER0);
     ms++;
     if (++ticks == 1000) {
         ticks = 0;
+        activity = (work + 5) / 10;
+        work = 0;
         seconds++;
     }
     EACH if (expires[i] && DUE(expires[i])) {
@@ -208,6 +226,7 @@ static __attribute__((noinline)) void receive(unsigned n) {
         mqtt_rx(RX + 14 + h, len - h);
 }
 int main(void) {
+    mark_stack();
     SYS_Init();
     SYS_UnlockReg();
     FMC_Open();
@@ -242,6 +261,7 @@ int main(void) {
             enc_init();
             continue;
         }
+        polling = 1;
         receive(enc_packetReceive(sizeof RX, RX));
         services();
         mqtt_poll();

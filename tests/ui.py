@@ -37,6 +37,15 @@ with sync_playwright() as pw:
     page.locator("#f0").fill("Entrée")
     page.get_by_text("Enregistrer").click()
     page.get_by_text("Enregistré", exact=True).wait_for()
+    assert "RAM statique" in page.locator("#monitor").inner_text()
+    page.on("dialog", lambda dialog: dialog.accept())
+    for n in (7, 8):
+        page.locator("#view > select").select_option(str(n))
+        assert page.locator("#f1").input_value() == "0"
+        page.locator("#f1").select_option("1")
+        page.get_by_text("Enregistrer", exact=True).click()
+        page.get_by_text("Enregistré", exact=True).wait_for()
+        assert page.locator("#f1").input_value() == "1"
     for i in (0, 1, 2, 3, 4):
         page.locator("nav button").nth(i).click()
         print(i, page.evaluate("document.documentElement.scrollWidth"))
