@@ -22,7 +22,7 @@ static Config_t cfg;
 static uint16_t relay_state = 0x0000;
 
 /* ================= BROCHAGE MATERIEL ================= */
-// SPI1 à confirmer sur cette carte. P1.4 et P1.0 commandent les relais 2 et 6.
+// Brochage confirmé par lecture EREVID et changement de banque. P1.4 et P1.0 commandent les relais 2 et 6.
 #define ENC_CS_LOW()  (P04 = 0)
 #define ENC_CS_HIGH() (P04 = 1)
 #define RELAY_MASK 0xFF3Fu
@@ -239,6 +239,12 @@ void enc_writeBuffer(uint16_t len, uint8_t* data) {
 // Consultables via SWD pour distinguer une erreur SPI d'un probleme IP.
 volatile uint8_t enc_revision;
 volatile uint8_t enc_ready;
+#ifdef PING_ONLY
+volatile uint32_t counters[3]; // trames, réponses ARP, réponses ICMP
+#define COUNT(i) (++counters[i])
+#else
+#define COUNT(i) ((void)0)
+#endif
 
 static int phy_write(uint8_t reg, uint16_t value) {
     enc_write(0x54, reg);          // MIREGADR
@@ -557,13 +563,18 @@ void send_http_response(
 int main(void) {
     SYS_Init();
     // Conserver les GPIO des relais au repos comme dans Repos V2.
+#ifdef PING_ONLY
+    Config_LoadDefault();
+#else
     Config_Init();
+#endif
     SPI1_Init();
     enc_init();
 
     while (1) {
         if (!enc_ready) { enc_init(); continue; }
         uint16_t plen = enc_packetReceive(sizeof(rx_buf), rx_buf);
+        if (plen) COUNT(0);
         if (plen < 42) continue;
 
         if (rx_buf[20] == 0 && rx_buf[21] == 1 &&
@@ -581,6 +592,7 @@ int main(void) {
             memcpy(tx_buf + 32, rx_buf + 22, 6);
             memcpy(tx_buf + 38, rx_buf + 28, 4);
             enc_packetSend(42, tx_buf);
+            COUNT(1);
             continue;
         }
 
@@ -606,9 +618,13 @@ int main(void) {
             tx_buf[36] = ck >> 8;
             tx_buf[37] = ck;
             enc_packetSend(plen, tx_buf);
+            COUNT(2);
             continue;
         }
 
+#ifdef PING_ONLY
+        continue;
+#endif
         if (ip_tot >= 40 && rx_buf[23] == 6 && !checksum(rx_buf + 26, ip_tot - 12, 2) &&
             rx_buf[36] == 0 && rx_buf[37] == 80) {
             uint8_t flags = rx_buf[47];

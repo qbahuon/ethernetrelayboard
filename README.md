@@ -9,7 +9,7 @@ Ne plus utiliser les anciennes images cs14 ou cs10.
 
 ## Essai Ethernet sans flash
 
-SPI1 avec CS P0.4 reste une hypothèse. Avec Repos V2 installé, cartes assemblées
+Brochage SPI1 avec CS P0.4 confirmé en GPIO (révision 6, banques 0 et 3). Avec Repos V2 installé, cartes assemblées
 hors tension, charges débranchées, ST-Link sans fil 3,3 V et alimentation
 12 V sur la carte bleue, lancer SPI1/test.cmd. La sonde vérifie le firmware,
 exécute le test en RAM puis redémarre la carte. Vérifier la stabilité de la
@@ -39,3 +39,7 @@ Tester sans charges sur un réseau isolé.
 La pile TCP suppose une requête dans un seul segment et ne gère pas les
 retransmissions. Une requête longue ou segmentée peut échouer. Le tampon RX
 accepte 767 octets utiles au maximum, en-têtes Ethernet inclus.
+
+## Test réseau
+
+`make ping` produit une image ARP et ICMP sans HTTP à 192.168.1.150. PingNC/test.cmd remplace Repos V2. Les adresses de check.tcl correspondent uniquement au binaire fourni (vérifier avec nm après compilation).

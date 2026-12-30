@@ -11,7 +11,7 @@ all:
 	sed 's/__etext = \.;/__etext = ALIGN(4);/;s/LENGTH = 0x10000.*/LENGTH = 0xF000/' $(DEV)/Source/GCC/gcc_arm.ld > build/m051.ld
 	echo 'ASSERT((LOADADDR(.data) % 4) == 0, "Cortex-M0: unaligned .data load")' >> build/m051.ld
 	grep -q 'LENGTH = 0xF000' build/m051.ld
-	arm-none-eabi-gcc -mcpu=cortex-m0 -mthumb -Os -g -Wall -ffunction-sections -fdata-sections \
+	arm-none-eabi-gcc $(CPPFLAGS) -mcpu=cortex-m0 -mthumb -Os -g -Wall -ffunction-sections -fdata-sections \
 	  -I$(DEV)/Include -I$(LIB)/CMSIS/Include -I$(DRV)/inc \
 	  -D__STARTUP_CLEAR_BSS -D__START=main -D__STACK_SIZE=1280 -nostartfiles \
 	  --specs=nano.specs --specs=nosys.specs -Tbuild/m051.ld -Wl,--gc-sections \
@@ -23,3 +23,7 @@ all:
 .PHONY: diagnostic
 diagnostic:
 	$(MAKE) all OUT=build/nc1601-diag SRC="diagnostic.c $(DEV)/Source/GCC/startup_M051Series.S $(DEV)/Source/system_M051Series.c $(DRV)/src/retarget.c"
+
+.PHONY: ping
+ping:
+	$(MAKE) all OUT=build/nc1601-ping CPPFLAGS=-DPING_ONLY
