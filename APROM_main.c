@@ -3,6 +3,9 @@
 #include <string.h>
 #include "M051Series.h"
 
+#ifdef NC_FULL
+#include "firmware/config.h"
+#else
 /* ================= MEMOIRE FLASH & CONFIGURATION ================= */
 #define CONFIG_FLASH_ADDR  0x0000F000
 #define CONFIG_MAGIC       0x4E433136
@@ -19,7 +22,8 @@ _Static_assert(sizeof(Config_t) <= FMC_FLASH_PAGE_SIZE, "Configuration trop gran
 _Static_assert(CONFIG_FLASH_ADDR % FMC_FLASH_PAGE_SIZE == 0, "Page non alignee");
 _Static_assert(sizeof(Config_t) % 4 == 0, "Alignement FMC");
 static Config_t cfg;
-static uint16_t relay_state = 0x0000;
+#endif
+static volatile uint16_t relay_state = 0x0000;
 
 /* ================= BROCHAGE MATERIEL ================= */
 // Brochage confirmé par lecture EREVID et changement de banque. P1.4 et P1.0 commandent les relais 2 et 6.
@@ -74,6 +78,9 @@ static const uint8_t mac_regs[6] = {0xE4, 0xE5, 0xE2, 0xE3, 0xE0, 0xE1};
 
 static uint8_t Enc28j60Bank;
 static uint16_t NextPacketPtr;
+#ifdef NC_FULL
+static uint8_t rx_buf[620],tx_buf[620];
+#else
 static uint8_t rx_buf[768];
 static uint8_t tx_buf[1100];
 
@@ -128,6 +135,7 @@ void Config_Init(void) {
     }
 }
 
+#endif
 /* ================= INITIALISATION SYSTEME & SPI ================= */
 void SYS_Init(void) {
     SYS_UnlockReg();
@@ -367,6 +375,9 @@ uint16_t checksum(uint8_t *b, uint16_t len, uint8_t type) {
     return ((uint16_t)sum ^ 0xFFFF);
 }
 
+#ifdef NC_FULL
+#include "firmware/app.h"
+#else
 void build_tcp_packet(
     uint8_t *rx, uint32_t seq, uint32_t ack,
     uint8_t flags, const char *payload, uint16_t dlen
@@ -734,3 +745,5 @@ int main(void) {
         }
     }
 }
+
+#endif

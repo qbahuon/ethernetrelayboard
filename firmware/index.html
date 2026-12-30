@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="fr">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  />
+  <title>NC1601</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #10181e;
+      color: #edf4f4;
+      font: 15px system-ui;
+    }
+    main {
+      max-width: 980px;
+      margin: auto;
+      padding: 28px 18px;
+    }
+    header,
+    nav,
+    footer,
+    .row {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+    header,
+    footer {
+      justify-content: space-between;
+    }
+    small,
+    footer,
+    label,
+    p {
+      color: #a6bbc5;
+    }
+    small {
+      font: 12px monospace;
+      letter-spacing: 1px;
+    }
+    h1 {
+      margin: 6px 0;
+      font-size: 30px;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+      background: #25343e;
+      border: 1px solid #384b57;
+      border-radius: 9px;
+      padding: 12px;
+      min-width: 0;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover {
+      border-color: white;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: default;
+    }
+    .primary,
+    nav .active {
+      background: #96e7cb;
+      color: #132a29;
+      border-color: transparent;
+    }
+    .danger {
+      color: #ffa799;
+    }
+    nav {
+      margin: 24px 0;
+    }
+    nav button {
+      background: transparent;
+    }
+    #grid,
+    .fields {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(190px, 1fr));
+      gap: 12px;
+    }
+    .tile {
+      padding: 18px;
+      text-align: left;
+      min-height: 120px;
+      border: 1px solid #344550;
+      background: #19262f;
+      overflow-wrap: anywhere;
+    }
+    .tile span {
+      display: flex;
+      justify-content: space-between;
+      color: #c1d0d6;
+      font: 13px monospace;
+      margin-bottom: 24px;
+    }
+    .tile b {
+      color: var(--tone);
+      font-weight: bold;
+    }
+    .tile.live {
+      box-shadow: inset 4px 0 var(--tone);
+      background: #213638;
+    }
+    label {
+      display: grid;
+      gap: 6px;
+      margin-bottom: 8px;
+    }
+    input,
+    select {
+      width: 100%;
+      color: white;
+    }
+    footer {
+      margin-top: 25px;
+      border-top: 1px solid #344550;
+      padding-top: 16px;
+    }
+    #note {
+      min-height: 24px;
+      color: #ffca91;
+    }
+    #link {
+      color: #91dec4;
+    }
+    section {
+      margin-top: 18px;
+    }
+    h2 {
+      font-size: 20px;
+    }
+  </style>
+  <main>
+    <header>
+      <div>
+        <small>NC1601 / 16 SORTIES</small>
+        <h1 id="title">NC1601</h1>
+      </div>
+      <b id="link">Connexion…</b>
+    </header>
+    <nav id="tabs"></nav>
+    <div id="note"></div>
+    <div id="view"></div>
+    <footer id="info"></footer>
+  </main>
+  <script>
+    const $ = (id) => document.getElementById(id),
+      V = $("view"),
+      labels = ["Sorties", "Relais", "Réseau", "MQTT", "Système"],
+      colors = [
+        "Gris",
+        "Menthe",
+        "Bleu",
+        "Orange",
+        "Rose",
+        "Jaune",
+        "Violet",
+        "Blanc",
+      ],
+      tones = [
+        "#bac6d0",
+        "#86efbf",
+        "#7cbfff",
+        "#ff996e",
+        "#ff8fb7",
+        "#ffd452",
+        "#c09cff",
+        "#fff",
+      ],
+      yn = ["Non", "Oui"],
+      types = ["Désactivé", "Interrupteur", "Éclairage", "Impulsion", "Prise"],
+      nums = Array.from({ length: 16 }, (_, i) => i + 1);
+    let c,
+      r = [],
+      s,
+      tab = 0,
+      selected = 1,
+      busy = false,
+      polling = false;
+    const esc = (x) =>
+      String(x)
+        .replaceAll("&", "&amp;")
+        .replaceAll("<", "&lt;")
+        .replaceAll('"', "&quot;");
+    let queue = Promise.resolve();
+    function api(path, data) {
+      const run = async () => {
+        let res = await fetch(
+          "/api/" + path,
+          data === undefined
+            ? { cache: "no-store" }
+            : {
+                method: "POST",
+                headers: { "X-NC": "1" },
+                body: data,
+                signal: AbortSignal.timeout(6000),
+              },
+        );
+        if (!res.ok)
+          throw Error(
+            "HTTP " + res.status + " · Vérifier les valeurs ou le mot de passe",
+          );
+        return res.json();
+      };
+      let job = queue.then(run);
+      queue = job.catch(() => {});
+      return job;
+    }
+    const msg = (x) => ($("note").textContent = x);
+    async function status() {
+      s = await api("status");
+      $("link").textContent = s.ip + " · En ligne";
+      $("info").textContent =
+        "v" +
+        s.version +
+        "   /   " +
+        Math.floor(s.uptime / 60) +
+        " min   /   MQTT " +
+        (s.mqtt ? "connecté" : "hors ligne") +
+        "   /   NTP " +
+        (s.ntp ? "synchronisé" : "inactif") +
+        "   /   " +
+        (s.dhcp ? "DHCP" : "IP fixe");
+      if (tab === 0 && $("grid")) tiles();
+    }
+    function tiles() {
+      $("grid").innerHTML = r
+        .map(([name, type, hide], i) => {
+          if (hide) return "";
+          let on = s.relays[i],
+            active = s.enabled & (1 << i);
+          return (
+            '<button class="tile ' +
+            (on ? "live" : "") +
+            '" style="--tone:' +
+            tones[r[i][on ? 8 : 9]] +
+            '" ' +
+            (active ? 'onclick="act(' + i + ')"' : "disabled") +
+            "><span>R" +
+            String(i + 1).padStart(2, "0") +
+            "<b>" +
+            (active
+              ? on
+                ? "ON"
+                : type === 3
+                  ? "IMPULSION"
+                  : "OFF"
+              : "BLOQUÉ") +
+            "</b></span>" +
+            esc(name) +
+            "</button>"
+          );
+        })
+        .join("");
+    }
+    async function send(path, data = "") {
+      if (busy) return;
+      busy = true;
+      msg("");
+      try {
+        await api(path, data);
+        await status();
+      } catch (e) {
+        msg("Commande non confirmée. " + e.message);
+      } finally {
+        busy = false;
+      }
+    }
+    function act(i) {
+      send("relay/" + (i + 1) + "/" + (s.relays[i] ? "off" : "on"));
+    }
+    function group(x) {
+      send("group/" + $("g").value + "/" + x);
+    }
+    function field(name, x, i) {
+      let [text, opt] = name,
+        tag = "f" + i;
+      return (
+        "<label>" +
+        text +
+        (Array.isArray(opt)
+          ? '<select id="' +
+            tag +
+            '">' +
+            opt
+              .map(
+                (v, j) =>
+                  '<option value="' +
+                  j +
+                  '" ' +
+                  (j == x ? "selected" : "") +
+                  ">" +
+                  v +
+                  "</option>",
+              )
+              .join("") +
+            "</select>"
+          : '<input id="' +
+            tag +
+            '" type="' +
+            (opt || "text") +
+            '" value="' +
+            esc(x) +
+            '">') +
+        "</label>"
+      );
+    }
+    const form = (schema, x, kind) =>
+      '<div class="fields">' +
+      schema.map((a, i) => field(a, x[i], i)).join("") +
+      '</div><button class="primary" onclick="save(\'' +
+      kind +
+      "'," +
+      x.length +
+      ')">Enregistrer</button>';
+    function time(x) {
+      return x === 1440
+        ? ""
+        : String(Math.floor(x / 60)).padStart(2, "0") +
+            ":" +
+            String(x % 60).padStart(2, "0");
+    }
+    function minute(x) {
+      return x ? Number(x.slice(0, 2)) * 60 + Number(x.slice(3)) : 1440;
+    }
+    function draw(t) {
+      tab = t;
+      msg("");
+      $("title").textContent = c.title;
+      document.title = c.title;
+      $("tabs").innerHTML = labels
+        .map(
+          (v, i) =>
+            '<button class="' +
+            (t === i ? "active" : "") +
+            '" onclick="draw(' +
+            i +
+            ')">' +
+            v +
+            "</button>",
+        )
+        .join("");
+      if (!t) {
+        V.innerHTML =
+          '<div id="grid"></div><section class="row"><button class="danger" onclick="send(\'all/off\')">Tout couper</button><select style="width:auto" id="g">' +
+          nums
+            .slice(0, 8)
+            .map((n) => '<option value="' + n + '">Groupe ' + n + "</option>")
+            .join("") +
+          "</select><button onclick=\"group('on')\">ON</button><button onclick=\"group('off')\">OFF</button></section><p>États commandés. Les voies 7 et 8 sont bloquées.</p>";
+        tiles();
+      }
+      if (t === 1) {
+        let a = r[selected - 1].slice();
+        a[6] = time(a[6]);
+        a[7] = time(a[7]);
+        V.innerHTML =
+          '<select onchange="selected=+this.value;draw(1)">' +
+          nums
+            .map(
+              (n) =>
+                '<option value="' +
+                n +
+                '" ' +
+                (selected === n ? "selected" : "") +
+                ">R" +
+                n +
+                " · " +
+                esc(r[n - 1][0]) +
+                "</option>",
+            )
+            .join("") +
+          "</select><p>Nom limité à 15 octets. Horaires quotidiens avec NTP, laisser vide pour désactiver. Le mode impulsion démarre toujours au repos.</p>" +
+          ([7, 8].includes(selected)
+            ? "Voie bloquée"
+            : form(
+                [
+                  ["Nom"],
+                  ["Type", types],
+                  ["Masquer", yn],
+                  ["Activer au démarrage", yn],
+                  ["Groupe", ["Aucun", ...nums.slice(0, 8)]],
+                  ["Impulsion (10 à 60000 ms)", "number"],
+                  ["Début", "time"],
+                  ["Fin", "time"],
+                  ["Couleur ON", colors],
+                  ["Couleur OFF", colors],
+                ],
+                a,
+                "relay",
+              ));
+      }
+      if (t === 2)
+        V.innerHTML =
+          "<p>Redémarrage après enregistrement. MAC en décimal pointé. Serveur NTP local en IPv4, 0.0.0.0 pour désactiver. Décalage fixe en minutes.</p>" +
+          form(
+            [
+              ["IP fixe / secours"],
+              ["Masque"],
+              ["Passerelle"],
+              ["MAC"],
+              ["Port HTTP", "number"],
+              ["DHCP", yn],
+              ["NTP"],
+              ["UTC ± minutes", "number"],
+            ],
+            c.net,
+            "net",
+          );
+      if (t === 3)
+        V.innerHTML =
+          "<p>Mosquitto local sans TLS. Préfixe unique, 16 caractères maximum. * conserve le secret. Redémarrage après enregistrement.</p>" +
+          form(
+            [
+              ["Activer", yn],
+              ["IP du broker"],
+              ["Port", "number"],
+              ["Préfixe"],
+              ["Utilisateur"],
+              ["Mot de passe", "password"],
+              ["Découverte Home Assistant", yn],
+            ],
+            [...c.mqtt.slice(0, 5), "*", c.mqtt[5]],
+            "mqtt",
+          );
+      if (t === 4)
+        V.innerHTML =
+          "<p>Compte admin · " +
+          (c.auth ? "protégé" : "accès libre") +
+          ". Mot de passe de 8 à 24 octets, * pour conserver, vide pour retirer. HTTP en clair.</p>" +
+          form(
+            [["Titre (24 octets)"], ["Mot de passe", "password"]],
+            [c.title, "*"],
+            "ui",
+          ) +
+          "<h2>Maintenance</h2><div class=\"row\"><button onclick=\"backup()\">Exporter JSON</button><button onclick=\"$('file').click()\">Importer JSON</button><input hidden type=file id=file onchange=\"restore(this.files[0])\"><button onclick=\"if(confirm('Redémarrer ?'))send('restart')\">Redémarrer</button><button class=danger onclick=\"if(confirm('Effacer les réglages et redémarrer ?'))send('config','factory')\">Réinitialiser</button></div><p>Export sans mots de passe. Import des sorties et du titre. Le réseau et MQTT sont facultatifs.</p>";
+    }
+    function encode(a) {
+      if (a.some((v) => String(v).includes("|")))
+        throw Error("Caractère | interdit");
+      return a.join("|");
+    }
+    async function save(k, n) {
+      if (busy) return;
+      busy = true;
+      try {
+        let a = Array.from({ length: n }, (_, i) => $("f" + i).value);
+        if (k === "relay") {
+          a[6] = minute(a[6]);
+          a[7] = minute(a[7]);
+          a.unshift(selected);
+        }
+        if (k === "net") a[7] = Number(a[7]) + 840;
+        if (k === "net" || k === "mqtt") {
+          if (!confirm("Enregistrer et redémarrer la carte ?")) return;
+        }
+        await api("config", encode([k, ...a]));
+        if (k === "net" || k === "mqtt") {
+          msg("Redémarrage. Ouvrir la carte à son adresse active.");
+          return;
+        }
+        if (k === "relay")
+          r[selected - 1] = (await api("relay/" + selected)).cfg;
+        c = await api("config");
+        draw(tab);
+        msg("Enregistré");
+      } catch (e) {
+        msg(e.message);
+      } finally {
+        busy = false;
+      }
+    }
+    function backup() {
+      let a = document.createElement("a");
+      a.href = URL.createObjectURL(
+        new Blob([JSON.stringify({ c, r }, null, 2)], {
+          type: "application/json",
+        }),
+      );
+      a.download = "NC1601.json";
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
+    async function restore(file) {
+      if (!file || !confirm("Remplacer les réglages des sorties et le titre ?"))
+        return;
+      busy = true;
+      try {
+        let x = JSON.parse(await file.text());
+        if (x.r.length !== 16) throw Error("Format incorrect");
+        for (let n of nums)
+          await api("config", encode(["relay", n, ...x.r[n - 1]]));
+        await api("config", encode(["ui", x.c.title, "*"]));
+        if (
+          confirm(
+            "Importer aussi réseau, MAC et MQTT puis redémarrer ? Les mots de passe actuels seront conservés.",
+          )
+        ) {
+          let net = x.c.net.slice();
+          net[7] = Number(net[7]) + 840;
+          await api(
+            "config",
+            encode(["mqttImport", ...x.c.mqtt.slice(0, 5), "*", x.c.mqtt[5]]),
+          );
+          await api("config", encode(["net", ...net]));
+          msg("Redémarrage. Ouvrir la nouvelle adresse.");
+        } else location.reload();
+      } catch (e) {
+        msg("Import interrompu. " + e.message);
+      } finally {
+        busy = false;
+      }
+    }
+    async function boot() {
+      try {
+        await status();
+        c = await api("config");
+        for (let n of nums) {
+          msg("Lecture des sorties " + n + "/16");
+          r.push((await api("relay/" + n)).cfg);
+        }
+        draw(0);
+        setInterval(async () => {
+          if (busy || polling || document.hidden) return;
+          polling = true;
+          try {
+            await status();
+          } catch {
+            $("link").textContent = "Hors ligne";
+          } finally {
+            polling = false;
+          }
+        }, 2000);
+      } catch (e) {
+        msg("Chargement interrompu. " + e.message);
+      }
+    }
+    boot();
+  </script>
+</html>
