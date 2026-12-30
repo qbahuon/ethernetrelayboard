@@ -567,10 +567,57 @@ void send_http_response(
 }
 
 /* ================= BOUCLE PRINCIPALE ================= */
+#ifdef WEB_TEST
+// L'état demandé figure dans le chemin pour rendre les répétitions inoffensives.
+static void web_test(uint8_t *rx, uint32_t seq, uint32_t ack, const char *req) {
+    if (!strncmp(req, "POST /r/", 8) && req[8] >= '0' && req[8] <= '9' &&
+        req[9] >= '0' && req[9] <= '9' && req[10] == '/' &&
+        (req[11] == '0' || req[11] == '1') && !strncmp(req + 12, " HTTP/", 6)) {
+        unsigned n = 10 * (req[8] - '0') + req[9] - '0';
+        if (n >= 1 && n <= 16 && (RELAY_MASK & (1u << (n - 1)))) {
+            unsigned bit = 1u << (n - 1);
+            if (req[11] == '1') relay_state |= bit;
+            else relay_state &= ~bit;
+            Update_Relays();
+        }
+        static const char redirect[] = "HTTP/1.1 303 See Other\r\nLocation: /\r\nContent-Length: 0\r\nConnection: close\r\n\r\n";
+        build_tcp_packet(rx, seq, ack, 0x19, redirect, sizeof redirect - 1);
+        return;
+    }
+    static const char head[] =
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n"
+        "Cache-Control: no-store\r\nConnection: close\r\n\r\n"
+        "<!doctype html><meta name=viewport content='width=device-width,initial-scale=1'>"
+        "<title>NC1601</title><style>body{background:#122236;color:white;font:16px Arial;"
+        "max-width:640px;margin:6vh auto;padding:12px}main{display:grid;grid-template-columns:"
+        "repeat(auto-fit,minmax(125px,1fr));gap:10px}button{width:100%;padding:20px 0;"
+        "font:bold 16px Arial;color:white;border:0;border-radius:9px;background:#34516e}"
+        ".on{background:#08775f}button:disabled{opacity:.5}</style><h2>NC1601</h2>"
+        "<p>Cliquer pour changer l'etat. Voies 7 et 8 bloquees.</p><main>";
+    build_tcp_packet(rx, seq, ack, 0x18, head, sizeof head - 1);
+    seq += sizeof head - 1;
+    char *buf = (char *)tx_buf + 54;
+    for (unsigned base = 0; base < 16; base += 4) {
+        unsigned len = 0;
+        for (unsigned i = base; i < base + 4; ++i) {
+            unsigned on = !!(relay_state & (1u << i));
+            if (!(RELAY_MASK & (1u << i)))
+                len += sprintf(buf + len, "<button disabled>R%u -</button>", i+1);
+            else
+                len += sprintf(buf + len, "<form method=post action=/r/%02u/%u><button class=%s>R%u %s</button></form>",
+                               i+1, !on, on ? "on":"off", i+1, on ? "ON":"OFF");
+        }
+        if (base == 12) len += sprintf(buf + len, "</main>");
+        build_tcp_packet(rx, seq, ack, base == 12 ? 0x19 : 0x18, buf, len);
+        seq += len;
+    }
+}
+#endif
+
 int main(void) {
     SYS_Init();
     // Conserver les GPIO des relais au repos comme dans Repos V2.
-#ifdef PING_ONLY
+#if defined(PING_ONLY) || defined(WEB_TEST)
     Config_LoadDefault();
 #else
     Config_Init();
@@ -657,6 +704,9 @@ int main(void) {
                     char *req = (char *)&rx_buf[14 + hdr_len];
                     req[dlen] = 0;
 
+#ifdef WEB_TEST
+                    web_test(rx_buf, r_ack, r_seq + dlen, req);
+#else
                     int page = 0;
                     if (strncmp(req, "GET /config", 11) == 0) {
                         page = 1;
@@ -678,6 +728,7 @@ int main(void) {
                     send_http_response(
                         rx_buf, r_ack, r_seq + dlen, page
                     );
+#endif
                 }
             }
         }

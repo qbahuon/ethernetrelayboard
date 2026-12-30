@@ -27,3 +27,7 @@ diagnostic:
 .PHONY: ping
 ping:
 	$(MAKE) all OUT=build/nc1601-ping CPPFLAGS=-DPING_ONLY
+
+.PHONY: web
+web:
+	$(MAKE) all OUT=build/nc1601-web CPPFLAGS=-DWEB_TEST
