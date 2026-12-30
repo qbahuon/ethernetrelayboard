@@ -22,19 +22,10 @@ static Config_t cfg;
 static uint16_t relay_state = 0x0000;
 
 /* ================= BROCHAGE MATERIEL ================= */
-#ifndef ENC_CS
-#define ENC_CS 14
-#endif
-#if ENC_CS != 14 && ENC_CS != 10 && ENC_CS != 46 && ENC_CS != 0
-#error "ENC_CS: 14, 10, 46 ou 0 (les trois)"
-#endif
-static inline void enc_select_level(uint32_t level) {
-    if (ENC_CS == 14 || ENC_CS == 0) P14 = level;
-    if (ENC_CS == 10 || ENC_CS == 0) P10 = level;
-    if (ENC_CS == 46 || ENC_CS == 0) P46 = level;
-}
-#define ENC_CS_LOW()  enc_select_level(0)
-#define ENC_CS_HIGH() enc_select_level(1)
+// SPI1 à confirmer sur cette carte. P1.4 et P1.0 commandent les relais 2 et 6.
+#define ENC_CS_LOW()  (P04 = 0)
+#define ENC_CS_HIGH() (P04 = 1)
+#define RELAY_MASK 0xFF3Fu
 
 /* ================= REGISTRES ENC28J60 ================= */
 #define ADDR_MASK        0x1F
@@ -148,51 +139,48 @@ void SYS_Init(void) {
     CLK_WaitClockReady(CLK_CLKSTATUS_OSC22M_STB_Msk);
     CLK_SetHCLK(CLK_CLKSEL0_HCLK_S_HIRC, CLK_CLKDIV_HCLK(1));
 
-    CLK_EnableModuleClock(SPI0_MODULE);
+    CLK_EnableModuleClock(SPI1_MODULE);
     CLK_SetModuleClock(
-        SPI0_MODULE, CLK_CLKSEL1_SPI0_S_HCLK, MODULE_NoMsk
+        SPI1_MODULE, CLK_CLKSEL1_SPI1_S_HCLK, MODULE_NoMsk
     );
 
-    SYS->P1_MFP &= ~(
-        ((ENC_CS == 10 || ENC_CS == 0) ? SYS_MFP_P10_Msk : 0) |
-        ((ENC_CS == 14 || ENC_CS == 0) ? SYS_MFP_P14_Msk : 0) |
-        SYS_MFP_P15_Msk | SYS_MFP_P16_Msk | SYS_MFP_P17_Msk
-    );
-    // P4.6 partage ICE_CLK avec la sonde SWD.
-    if (ENC_CS == 46 || ENC_CS == 0) SYS->P4_MFP &= ~SYS_MFP_P46_Msk;
-    SYS->P1_MFP |= (
-        SYS_MFP_P15_MOSI_0 | SYS_MFP_P16_MISO_0 |
-        SYS_MFP_P17_SPICLK0
-    );
+    SYS->P0_MFP &= ~(SYS_MFP_P04_Msk | SYS_MFP_P05_Msk |
+                     SYS_MFP_P06_Msk | SYS_MFP_P07_Msk);
+    ENC_CS_HIGH();
+    GPIO_SetMode(P0, BIT4, GPIO_PMD_OUTPUT);
+    SYS->P0_MFP |= SYS_MFP_P05_MOSI_1 | SYS_MFP_P06_MISO_1 | SYS_MFP_P07_SPICLK1;
     SYS_LockReg();
 }
 
-void GPIO_Relay_Init(void) {
-    ENC_CS_HIGH();
-    if (ENC_CS == 10 || ENC_CS == 0) GPIO_SetMode(P1, BIT0, GPIO_PMD_OUTPUT);
-    if (ENC_CS == 14 || ENC_CS == 0) GPIO_SetMode(P1, BIT4, GPIO_PMD_OUTPUT);
-    if (ENC_CS == 46 || ENC_CS == 0) GPIO_SetMode(P4, BIT6, GPIO_PMD_OUTPUT);
-    P2->DOUT = 0;
-    P0->DOUT = 0;
-    GPIO_SetMode(P2, 0xFF, GPIO_PMD_OUTPUT);
-    GPIO_SetMode(P0, 0xFF, GPIO_PMD_OUTPUT);
-}
-
-void SPI0_Init(void) {
-    SPI_Open(SPI0, SPI_MASTER, SPI_MODE_0, 8, 1000000);
-    SPI_DisableAutoSS(SPI0);
+void SPI1_Init(void) {
+    SPI_Open(SPI1, SPI_MASTER, SPI_MODE_0, 8, 1000000);
+    SPI_DisableAutoSS(SPI1);
 }
 
 uint8_t SPI_Xfer(uint8_t data) {
-    SPI_WRITE_TX0(SPI0, data);
-    SPI_TRIGGER(SPI0);
-    while (SPI_IS_BUSY(SPI0));
-    return SPI_READ_RX0(SPI0);
+    SPI_WRITE_TX0(SPI1, data);
+    SPI_TRIGGER(SPI1);
+    while (SPI_IS_BUSY(SPI1));
+    return SPI_READ_RX0(SPI1);
 }
 
 void Update_Relays(void) {
-    P2->DOUT = (uint8_t)(relay_state & 0xFF);
-    P0->DOUT = (uint8_t)((relay_state >> 8) & 0xFF);
+    // Écritures individuelles actives à zéro, mode quasi-bidirectionnel.
+    // Ne jamais piloter P0.0 et P0.1 (voies 7 et 8 couplées).
+    P42 = !(relay_state & BIT0);
+    P14 = !(relay_state & BIT1);
+    P13 = !(relay_state & BIT2);
+    P12 = !(relay_state & BIT3);
+    P11 = !(relay_state & BIT4);
+    P10 = !(relay_state & BIT5);
+    P02 = !(relay_state & BIT8);
+    P03 = !(relay_state & BIT9);
+    P21 = !(relay_state & BIT10);
+    P22 = !(relay_state & BIT11);
+    P23 = !(relay_state & BIT12);
+    P24 = !(relay_state & BIT13);
+    P40 = !(relay_state & BIT14);
+    P41 = !(relay_state & BIT15);
 }
 
 /* ================= PILOTE ENC28J60 ================= */
@@ -534,6 +522,10 @@ void send_http_response(
             "[Personnaliser]</a></p><div class='grid'>"
         );
         for (int i = 0; i < 8; i++) {
+            if (!(RELAY_MASK & (1u << i))) {
+                len += sprintf(chunk + len, "<div class='card'>%s (bloque)</div>", cfg.names[i]);
+                continue;
+            }
             int st = (relay_state >> i) & 1;
             len += sprintf(chunk + len,
                 "<div class='card'><b>%s</b>"
@@ -564,9 +556,9 @@ void send_http_response(
 /* ================= BOUCLE PRINCIPALE ================= */
 int main(void) {
     SYS_Init();
-    GPIO_Relay_Init();
+    // Conserver les GPIO des relais au repos comme dans Repos V2.
     Config_Init();
-    SPI0_Init();
+    SPI1_Init();
     enc_init();
 
     while (1) {
@@ -648,13 +640,13 @@ int main(void) {
                         page = 0;
                     } else if (strncmp(req, "GET /?r=", 8) == 0) {
                         int idx = atoi(req + 8);
-                        if (idx >= 0 && idx < 16) {
+                        if (idx >= 0 && idx < 16 && (RELAY_MASK & (1u << idx))) {
                             relay_state ^= (1 << idx);
                             Update_Relays();
                         }
                     } else if (strncmp(req, "GET /?all=", 10) == 0) {
                         relay_state =
-                            (req[10] == '1') ? 0xFFFF : 0x0000;
+                            (req[10] == '1') ? RELAY_MASK : 0x0000;
                         Update_Relays();
                     }
 

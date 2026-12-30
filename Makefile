@@ -2,8 +2,7 @@ BSP ?= ../M051BSP
 LIB = $(BSP)/Library
 DEV = $(LIB)/Device/Nuvoton/M051Series
 DRV = $(LIB)/StdDriver
-CS ?= 14
-OUT = build/nc1601-cs$(CS)
+OUT = build/nc1601-spi1
 SRC = APROM_main.c $(DEV)/Source/GCC/startup_M051Series.S $(DEV)/Source/system_M051Series.c \
       $(addprefix $(DRV)/src/,clk.c sys.c gpio.c spi.c FMC.c retarget.c)
 .PHONY: all
@@ -13,7 +12,7 @@ all:
 	echo 'ASSERT((LOADADDR(.data) % 4) == 0, "Cortex-M0: unaligned .data load")' >> build/m051.ld
 	grep -q 'LENGTH = 0xF000' build/m051.ld
 	arm-none-eabi-gcc -mcpu=cortex-m0 -mthumb -Os -g -Wall -ffunction-sections -fdata-sections \
-	  -I$(DEV)/Include -I$(LIB)/CMSIS/Include -I$(DRV)/inc -DENC_CS=$(CS) \
+	  -I$(DEV)/Include -I$(LIB)/CMSIS/Include -I$(DRV)/inc \
 	  -D__STARTUP_CLEAR_BSS -D__START=main -D__STACK_SIZE=1280 -nostartfiles \
 	  --specs=nano.specs --specs=nosys.specs -Tbuild/m051.ld -Wl,--gc-sections \
 	  $(SRC) -o $(OUT).elf
