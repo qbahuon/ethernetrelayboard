@@ -19,3 +19,7 @@ all:
 	arm-none-eabi-size $(OUT).elf
 	arm-none-eabi-objcopy -O binary $(OUT).elf $(OUT).bin
 	test $$(wc -c < $(OUT).bin) -le 61440
+
+.PHONY: diagnostic
+diagnostic:
+	$(MAKE) all OUT=build/nc1601-diag SRC="diagnostic.c $(DEV)/Source/GCC/startup_M051Series.S $(DEV)/Source/system_M051Series.c $(DRV)/src/retarget.c"

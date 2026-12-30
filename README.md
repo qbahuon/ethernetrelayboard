@@ -55,3 +55,20 @@ concernant les lectures MAC/MII à basse fréquence.
 La pile TCP suppose une requête dans un seul segment et ne gère pas les
 retransmissions. Une requête longue ou segmentée peut échouer. Le tampon RX
 accepte 767 octets utiles au maximum, en-têtes Ethernet inclus.
+
+## Diagnostic passif après activation imprévue des relais
+
+Ne pas exploiter les variantes cs10/cs14 avec des charges. Le câblage et la
+polarité de la NC1601 restent à mesurer. La cible `make diagnostic` remplace
+l'application par un lecteur des entrées au repos. Aucun pilotage des sorties,
+aucun SPI, aucun HTTP. La carte peut malgré tout activer un relais au reset.
+Les scripts Windows du kit correspondent uniquement au binaire fourni
+(diag à 0x2000005c, vérifier avec nm après toute recompilation).
+
+Pour cartographier le connecteur, utiliser uniquement la carte noire isolée
+de la carte bleue, en diagnostic, avec une résistance de 1 kΩ en série
+vers GND. Lancer OpenOCD depuis le dossier du kit avec -f mesure.tcl après
+les options ST-Link et numicro. Pendant la fenêtre de six secondes, toucher
+une seule pastille de signal numérotée avec la résistance pendant une seconde.
+Ne pas toucher aux alimentations. Refaire une mesure à vide pour contrôler
+les parasites. Le test détecte seulement les entrées initialement hautes.
