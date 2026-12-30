@@ -56,12 +56,8 @@ static uint16_t relay_state = 0x0000;
 #define MAIPGH           (0x07|0x40|0x80)
 #define MAMXFLL          (0x0A|0x40|0x80)
 #define MAMXFLH          (0x0B|0x40|0x80)
-#define MAADR5           (0x00|0x60|0x80)
-#define MAADR6           (0x01|0x60|0x80)
-#define MAADR3           (0x02|0x60|0x80)
-#define MAADR4           (0x03|0x60|0x80)
-#define MAADR1           (0x04|0x60|0x80)
-#define MAADR2           (0x05|0x60|0x80)
+// ENC28J60 : ordre physique des paires inversé dans la banque 3.
+static const uint8_t mac_regs[6] = {0xE4, 0xE5, 0xE2, 0xE3, 0xE0, 0xE1};
 
 #define ENC28J60_READ_CTRL_REG   0x00
 #define ENC28J60_READ_BUF_MEM    0x3A
@@ -240,7 +236,7 @@ void enc_writeBuffer(uint16_t len, uint8_t* data) {
 volatile uint8_t enc_revision;
 volatile uint8_t enc_ready;
 #ifdef PING_ONLY
-volatile uint32_t counters[3]; // trames, réponses ARP, réponses ICMP
+volatile uint32_t counters[7]; // RX, ARP, ICMP TX, IPv4 local, écho reçu, TX OK, TX erreur
 #define COUNT(i) (++counters[i])
 #else
 #define COUNT(i) ((void)0)
@@ -291,12 +287,9 @@ void enc_init(void) {
     enc_write(MAMXFLL, 1518 & 0xFF);
     enc_write(MAMXFLH, 1518 >> 8);
 
-    enc_write(MAADR5, cfg.mac[0]);
-    enc_write(MAADR6, cfg.mac[1]);
-    enc_write(MAADR3, cfg.mac[2]);
-    enc_write(MAADR4, cfg.mac[3]);
-    enc_write(MAADR1, cfg.mac[4]);
-    enc_write(MAADR2, cfg.mac[5]);
+    for (unsigned i = 0; i < 6; ++i) enc_write(mac_regs[i], cfg.mac[i]);
+    for (unsigned i = 0; i < 6; ++i)
+        if (enc_read(mac_regs[i]) != cfg.mac[i]) return;
 
     if (enc_read(MACON3) != 0x32 || enc_read(ERXFCON) != 0xA1) return;
     enc_writeOp(ENC28J60_BIT_FIELD_SET, ECON1, 0x04);
@@ -318,7 +311,21 @@ void enc_packetSend(uint16_t len, uint8_t* packet) {
     enc_write(ETXNDH, (TXSTART_INIT + len) >> 8);
     enc_writeOp(ENC28J60_WRITE_BUF_MEM, 0, 0x00);
     enc_writeBuffer(len, packet);
+    // Purger les indicateurs précédents avant de lancer cet envoi.
+    enc_writeOp(ENC28J60_BIT_FIELD_CLR, 0x1C, 0x0A);
     enc_writeOp(ENC28J60_BIT_FIELD_SET, ECON1, 0x08);
+    for (unsigned i = 0; i < 512; ++i) {
+        uint8_t flags = enc_read(0x1C);
+        if (flags & 0x02) break; // TXERIF
+        if ((flags & 0x08) && !(enc_read(ECON1) & 0x08)) {
+            COUNT(5);
+            return;
+        }
+    }
+    COUNT(6);
+    enc_writeOp(ENC28J60_BIT_FIELD_CLR, ECON1, 0x08);
+    enc_writeOp(ENC28J60_BIT_FIELD_SET, ECON1, 0x80);
+    enc_writeOp(ENC28J60_BIT_FIELD_CLR, ECON1, 0x80);
 }
 
 uint16_t enc_packetReceive(uint16_t maxlen, uint8_t* packet) {
@@ -599,6 +606,8 @@ int main(void) {
         if (rx_buf[12] != 0x08 || rx_buf[13] != 0x00 ||
             memcmp(&rx_buf[30], cfg.ip, 4) != 0) continue;
 
+        COUNT(3);
+        if (rx_buf[23] == 1 && rx_buf[34] == 8) COUNT(4);
         uint16_t ip_tot = (rx_buf[16] << 8) | rx_buf[17];
         if (rx_buf[14] != 0x45 || (rx_buf[20] & 0x3F) || rx_buf[21] ||
             ip_tot < 28 || ip_tot > plen - 14 || checksum(rx_buf + 14, 20, 0)) continue;

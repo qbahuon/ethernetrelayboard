@@ -42,4 +42,12 @@ accepte 767 octets utiles au maximum, en-têtes Ethernet inclus.
 
 ## Test réseau
 
-`make ping` produit une image ARP et ICMP sans HTTP à 192.168.1.150. PingNC/test.cmd remplace Repos V2. Les adresses de check.tcl correspondent uniquement au binaire fourni (vérifier avec nm après compilation).
+La cible `make ping` produit une image ARP et ICMP sans HTTP à 192.168.1.150.
+Utiliser PingV2/test.cmd avec les charges débranchées. Les adresses de
+check.tcl correspondent au binaire fourni. Les vérifier avec nm après compilation.
+Le dossier PingNC contient la version précédente avec un ordre MAC incorrect.
+
+La banque 3 reçoit 00 24 58 10 54 55 aux offsets 0 à 5 pour la MAC
+54:55:58:10:00:24. Le pilote relit les six registres avant de lancer la réception.
+PING_RX compte les échos identifiés avant validation des sommes de contrôle.
+TX_OK compte les émissions terminées par le contrôleur, ARP et ICMP confondus.
