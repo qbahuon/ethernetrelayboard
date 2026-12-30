@@ -9,7 +9,8 @@ SRC = APROM_main.c $(DEV)/Source/GCC/startup_M051Series.S $(DEV)/Source/system_M
 .PHONY: all
 all:
 	mkdir -p build
-	sed 's/LENGTH = 0x10000.*/LENGTH = 0xF000/' $(DEV)/Source/GCC/gcc_arm.ld > build/m051.ld
+	sed 's/__etext = \.;/__etext = ALIGN(4);/;s/LENGTH = 0x10000.*/LENGTH = 0xF000/' $(DEV)/Source/GCC/gcc_arm.ld > build/m051.ld
+	echo 'ASSERT((LOADADDR(.data) % 4) == 0, "Cortex-M0: unaligned .data load")' >> build/m051.ld
 	grep -q 'LENGTH = 0xF000' build/m051.ld
 	arm-none-eabi-gcc -mcpu=cortex-m0 -mthumb -Os -g -Wall -ffunction-sections -fdata-sections \
 	  -I$(DEV)/Include -I$(LIB)/CMSIS/Include -I$(DRV)/inc -DENC_CS=$(CS) \
